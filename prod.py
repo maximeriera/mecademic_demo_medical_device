@@ -9,7 +9,7 @@ if app_path not in sys.path:
 
 from devices import Device
 from devices.MecaRobot import MecaRobot
-from devices.AsyrilEyePlus import AsyrilEyePlus
+from devices.Asyril import AsyrilEyePlus
 from typing import Dict
 from core.ProductionContext import ProductionContext
 import time
@@ -23,6 +23,68 @@ PARTS_PER_tray = [5, 6, 9, 10]
 # PARTS_PER_tray = range(16)
 trayS_OFFSET = 20
 
+def scara_tray(tray_id:int, scara:MecaRobot, asyril:AsyrilEyePlus, context: ProductionContext) -> None:
+    try:
+        asyril.logger.info("force taking image for pick")
+        asyril.api.force_take_image()
+        for i in PARTS_PER_tray:
+            # asyril.force_take_image()
+            asyril.logger.info("getting part pose for pick")
+            pose = asyril.api.get_part()
+            asyril.logger.info(f"pose response: {pose}")
+            if pose['resp'] == 200:
+                # print(f"Part detected at position X: {pose['x']}, Y: {pose['y']}")
+                context.set_variable("pick_position_x", pose['x'], force=True)
+                context.set_variable("pick_position_y", pose['y'], force=True)
+                scara.api.SetVariable(name='PickPose.x', value=pose['x'])
+                scara.api.SetVariable(name='PickPose.y', value=pose['y'])
+                if context:
+                    part_count = context.get_variable("part_count", 0)
+                    context.set_variable("part_count", part_count + 1, force=True)
+            else:
+                asyril.logger.warning("Failed to get part pose (timeout)")
+                scara.logger.warning("Failed to get part pose (timeout) - skiping pick")
+
+            
+            pose_x = (i // 4) * trayS_OFFSET
+            pose_y = (i % 4) * trayS_OFFSET
+            
+            scara.logger.info(f"Setting place pose for part {i} to X: {pose_x}, Y: {pose_y}")
+            scara.api.SetVariable(name='PlacePose.x', value=pose_x)
+            scara.api.SetVariable(name='PlacePose.y', value=pose_y)
+
+            scara.logger.info(f"waiting for scara to be IDLE (no timeout) before starting pick_place_{tray_id} program")
+            scara.api.WaitIdle()
+            scara.logger.info(f"scara IDLE")
+            # scara.StartProgram('pick')
+
+            # scara.WaitIdle()
+            # scara.StartProgram('place' + str(tray_id))
+
+            scara.logger.info(f"starting pick_place_{tray_id} program")
+            scara.api.ExpectExternalCheckpoint(1)
+            scara.api.StartProgram(f'pick_place_{tray_id}')
+            scara.logger.info(f"waiting for scara checkpoint (no timeout)")
+            scara.api.WaitForAnyCheckpoint()
+
+            scara.logger.info(f"waiting for IDLE (no timeout)")
+            scara.api.WaitIdle()
+            scara.logger.info(f"scara IDLE")
+    except Exception as e:
+        scara.logger.error(f"Exception while handling scara vision pick: {e}")
+        asyril.logger.error(f"Exception while handling scara vision pick: {e}")
+
+def scara_capture(scara:MecaRobot) -> None:
+    scara.logger.info("Capturing image with scara IO")
+    data = scara.api.GetRtOutputState()
+    data[4] = 1
+    scara.api.SetOutputState_Immediate(1, *data[:])
+    time.sleep(0.1)
+    data = scara.api.GetRtOutputState()
+    data[4] = 0
+    scara.api.SetOutputState_Immediate(1, *data[:])
+    time.sleep(0.1)
+
 def prod_cycle(devices: Dict[str, Device], context: ProductionContext = None):
     
     scara:MecaRobot = devices["scara"]
@@ -30,68 +92,6 @@ def prod_cycle(devices: Dict[str, Device], context: ProductionContext = None):
     dispenser:MecaRobot = devices["meca_dispenser"]
     asyril:AsyrilEyePlus = devices["asyril_1"]
     
-    scara_tray = None
-    scara_capture = None
-    
-    if not scara_tray:
-        def scara_tray(tray_id:int, scara:MecaRobot, asyril:AsyrilEyePlus, context: ProductionContext = context) -> None:
-            try:
-                asyril.logger.info("force taking image for pick")
-                asyril.api.force_take_image()
-                for i in PARTS_PER_tray:
-                    # asyril.force_take_image()
-                    asyril.logger.info("getting part pose for pick")
-                    pose = asyril.api.get_part()
-                    asyril.logger.info(f"pose response: {pose}")
-                    if pose['resp'] == 200:
-                        # print(f"Part detected at position X: {pose['x']}, Y: {pose['y']}")
-                        context.set_variable("pick_position_x", pose['x'], force=True)
-                        context.set_variable("pick_position_y", pose['y'], force=True)
-                        scara.api.SetVariable(name='PickPose.x', value=pose['x'])
-                        scara.api.SetVariable(name='PickPose.y', value=pose['y'])
-                    else:
-                        asyril.logger.warning("Failed to get part pose (timeout)")
-                        scara.logger.warning("Failed to get part pose (timeout) - skiping pick")
-
-                    pose_x = (i // 4) * trayS_OFFSET
-                    pose_y = (i % 4) * trayS_OFFSET
-
-                    scara.logger.info(f"Setting place pose for part {i} to X: {pose_x}, Y: {pose_y}")
-                    scara.api.SetVariable(name='PlacePose.x', value=pose_x)
-                    scara.api.SetVariable(name='PlacePose.y', value=pose_y)
-
-                    scara.logger.info(f"waiting for scara to be IDLE (no timeout) before starting pick_place_{tray_id} program")
-                    scara.api.WaitIdle()
-                    scara.logger.info(f"scara IDLE")
-                    # scara.StartProgram('pick')
-
-                    # scara.WaitIdle()
-                    # scara.StartProgram('place' + str(tray_id))
-
-                    scara.logger.info(f"starting pick_place_{tray_id} program")
-                    scara.api.ExpectExternalCheckpoint(1)
-                    scara.api.StartProgram(f'pick_place_{tray_id}')
-                    scara.logger.info(f"waiting for scara checkpoint (no timeout)")
-                    scara.api.WaitForAnyCheckpoint()
-
-                scara.logger.info(f"waiting for IDLE (no timeout)")
-                scara.api.WaitIdle()
-                scara.logger.info(f"scara IDLE")
-            except Exception as e:
-                scara.logger.error(f"Exception while handling scara vision pick: {e}")
-                asyril.logger.error(f"Exception while handling scara vision pick: {e}")
-
-    if not scara_capture:
-        def scara_capture(scara:MecaRobot) -> None:
-            scara.logger.info("Capturing image with scara IO")
-            data = scara.api.GetRtOutputState().data
-            data[4] = 1
-            scara.api.SetOutputState_Immediate(1, *data[:])
-            time.sleep(0.1)
-            data = scara.api.GetRtOutputState().data
-            data[4] = 0
-            scara.api.SetOutputState_Immediate(1, *data[:])
-            time.sleep(0.1)
     
     scara.logger.info("Waiting IDLE (no timeout)")
     scara.api.WaitIdle()
@@ -101,7 +101,10 @@ def prod_cycle(devices: Dict[str, Device], context: ProductionContext = None):
     tray.logger.info("Idle")
     
     tray.api.ExpectExternalCheckpoint(11)
-    tray_id = context.get_variable("tray_id", 0)%2 if context else 1
+
+    tray_id = context.get_variable("tray_id", 0)%2 + 1 if context else 1
+    context.set_variable("tray_id", tray_id, force=True)
+
     tray.api.StartProgram(f"pick{tray_id}")
     tray.api.StartProgram("place_exchange")
     tray.logger.info("Waiting for any checkpoint (no timeout)")
@@ -111,7 +114,7 @@ def prod_cycle(devices: Dict[str, Device], context: ProductionContext = None):
     tray.api.WaitIdle()
     tray.logger.info("Idle")
 
-    vision_pick_thread = Thread(target=scara_tray, args=(tray_id, scara, asyril))
+    vision_pick_thread = Thread(target=scara_tray, args=(tray_id, scara, asyril, context))
     vision_pick_thread.start()
     
     tray.logger.info("Waiting IDLE (no timeout)")
@@ -182,12 +185,7 @@ def prod_cycle(devices: Dict[str, Device], context: ProductionContext = None):
     tray.logger.info("Starting pick and place programs")
     tray.api.StartProgram("dump")
     tray.api.StartProgram(f"drop{tray_id}")
-    
-    context.set_variable("tray_id", tray_id + 1, force=True)
 
-    if context:
-        part_count = context.get_variable("part_count", 0)
-        context.set_variable("part_count", part_count + 1, force=True)
     return
 
 if __name__ == '__main__':
@@ -212,7 +210,9 @@ if __name__ == '__main__':
 
         # Execute the cycle using the loaded devices and production context
         prod_cycle(app_ctrl.devices, context=app_ctrl.production_context)
-        
+    
+    except Exception as e:
+        print(f"Exception: {e}")
     finally:
         # Ensure to cleanly shut down any background thread created by the controller
         app_ctrl.shutdown()
