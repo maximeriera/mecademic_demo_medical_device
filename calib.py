@@ -1,6 +1,5 @@
 import sys
 import os
-import time
 
 # Ensure mecademic_demo_app is in the Python path for standalone execution
 app_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'mecademic_demo_app'))
@@ -11,13 +10,16 @@ from devices import Device
 from devices import MecaRobot, AsyrilEyePlus
 from typing import Dict
 
-def calib(devices: Dict[str, Device]):
-    CalibPoses_x = [180, 180, 125, 125]
-    CalibPoses_y =[-90, 55, -90, 55]
+def calib(devices: Dict[str, Device]) -> None:
+    """Run the 4-point camera-to-robot calibration routine."""
+    calib_poses_x = [180, 180, 125, 125]
+    calib_poses_y = [-90, 55, -90, 55]
     
-    scara:MecaRobot = devices["scara"]
-    asyril:AsyrilEyePlus = devices["asyril_1"]
+    # Required device keys from config.
+    scara: MecaRobot = devices["scara"]
+    asyril: AsyrilEyePlus = devices["asyril_1"]
 
+    # Enter calibration mode from a known production state.
     asyril.api.stop_production()
     asyril.api.start_calibration()
 
@@ -27,24 +29,23 @@ def calib(devices: Dict[str, Device]):
     scara.api.StartProgram("calib_pick_part")
     scara.api.WaitIdle()
 
-    for i in range(4):
-        scara.api.SetVariable("CalibPoses.x", CalibPoses_x[i])
-        scara.api.SetVariable("CalibPoses.y", CalibPoses_y[i])
-        asyril.api.set_calibration_pose(CalibPoses_x[i], CalibPoses_y[i])
+    # For each pose: place part, capture image, then pick again for next pose.
+    for i, (pose_x, pose_y) in enumerate(zip(calib_poses_x, calib_poses_y)):
+        scara.api.SetVariable("CalibPoses.x", pose_x)
+        scara.api.SetVariable("CalibPoses.y", pose_y)
+        asyril.api.set_calibration_pose(pose_x, pose_y)
         scara.api.StartProgram("calib_place")
         scara.api.WaitIdle()
         asyril.api.take_calibration_image()
-        if i < 3:
+        if i < len(calib_poses_x) - 1:
             scara.api.StartProgram("calib_pick")
             scara.api.WaitIdle()
 
     asyril.api.calibrate()
-
     asyril.api.start_production()
     return
 
 if __name__ == '__main__':
-    import os
     import logging
     from core.ApplicationController import ApplicationController
 

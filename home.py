@@ -1,6 +1,5 @@
 import sys
 import os
-import time
 
 # Ensure mecademic_demo_app is in the Python path for standalone execution
 app_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'mecademic_demo_app'))
@@ -11,26 +10,28 @@ from devices import Device
 from devices.MecaRobot import MecaRobot
 from typing import Dict
 
-def home(devices: Dict[str, Device]):
+def home(devices: Dict[str, Device]) -> None:
     """Logic for HOME task."""
-    scara:MecaRobot = devices["scara"]
-    tray:MecaRobot = devices["meca_tray"]
-    dispenser:MecaRobot = devices["meca_dispenser"]
+    # Required device keys from config.
+    scara: MecaRobot = devices["scara"]
+    tray: MecaRobot = devices["meca_tray"]
+    dispenser: MecaRobot = devices["meca_dispenser"]
+    robots = [scara, tray, dispenser]
 
-    scara.logger.info("Moving to home position...")
-    tray.logger.info("Moving to home position...")
-    dispenser.logger.info("Moving to home position...")
+    for robot in robots:
+        robot.logger.info("Moving to home position...")
 
-    scara.api.SetJointVel(40)
-    tray.api.SetJointVel(40)
-    dispenser.api.SetJointVel(40)
+    for robot in robots:
+        robot.api.SetJointVel(40)
 
     tray.api.SetGripperRange(5, 20)
     dispenser.api.SetGripperRange(5, 20)
 
+    # Ensure dispenser starts from a known gripper state before homing.
     dispenser.api.GripperClose()
     dispenser.api.Delay(1)
     
+    # Home each robot to its validated joint pose for this workflow.
     scara.api.MoveJoints(65, -145, -33, 80)
     tray.api.MoveJoints(0, -40, 10, 0, 30, 0)
     dispenser.api.MoveJoints(55.088809, 32.327692, 25.046302, 98.522379, 84.580575, -148.178091)
@@ -38,22 +39,17 @@ def home(devices: Dict[str, Device]):
     tray.api.GripperOpen()
     dispenser.api.GripperOpen()
     
-    scara.logger.info("Robot waiting for completion...")
-    tray.logger.info("Robot waiting for completion...")
-    dispenser.logger.info("Robot waiting for completion...")
+    for robot in robots:
+        robot.logger.info("Robot waiting for completion...")
 
-    scara.api.WaitIdle()
-    tray.api.WaitIdle()
-    dispenser.api.WaitIdle()
+    # Block until all commanded motions are complete.
+    for robot in robots:
+        robot.api.WaitIdle()
     
-    scara.logger.info("Moving to home position complete.")
-    tray.logger.info("Moving to home position complete.")
-    dispenser.logger.info("Moving to home position complete.")
-    
-    return
+    for robot in robots:
+        robot.logger.info("Moving to home position complete.")
 
 if __name__ == '__main__':
-    import os
     import logging
     from core.ApplicationController import ApplicationController
 

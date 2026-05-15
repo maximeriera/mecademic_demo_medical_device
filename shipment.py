@@ -1,6 +1,5 @@
 import sys
 import os
-import time
 
 # Ensure mecademic_demo_app is in the Python path for standalone execution
 app_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'mecademic_demo_app'))
@@ -11,43 +10,40 @@ from devices.MecaRobot import MecaRobot
 from devices import Device
 from typing import Dict
 
-def shipment(devices: Dict[str, Device]):
+def shipment(devices: Dict[str, Device]) -> None:
     """Logic for SHIPMENT task."""
-    scara:MecaRobot = devices["scara"]
-    tray:MecaRobot = devices["meca_tray"]
-    dispenser:MecaRobot = devices["meca_dispenser"]
+    # Required device keys from config.
+    scara: MecaRobot = devices["scara"]
+    tray: MecaRobot = devices["meca_tray"]
+    dispenser: MecaRobot = devices["meca_dispenser"]
+    robots = [scara, tray, dispenser]
 
-    scara.logger.info("Moving to shipment position...")
-    tray.logger.info("Moving to shipment position...")
-    dispenser.logger.info("Moving to shipment position...")
+    for robot in robots:
+        robot.logger.info("Moving to shipment position...")
     
-    scara.api.SetJointVel(40)
-    tray.api.SetJointVel(40)
-    dispenser.api.SetJointVel(40)
+    for robot in robots:
+        robot.api.SetJointVel(40)
 
+    # Ensure dispenser starts from a known gripper state before moving.
     dispenser.api.GripperClose()
     dispenser.api.Delay(1)
 
+    # Move each robot to its validated shipment pose.
     scara.api.MoveJoints(65, -145, -33, 80)
     tray.api.MoveJoints(0, 30, 60, 0, 0, 0)
     dispenser.api.MoveJoints(0, -60, 60, 0, 30, 0)
     
-    scara.logger.info("Robot waiting for completion...")
-    tray.logger.info("Robot waiting for completion...")
-    dispenser.logger.info("Robot waiting for completion...")
+    for robot in robots:
+        robot.logger.info("Robot waiting for completion...")
 
-    scara.api.WaitIdle()
-    tray.api.WaitIdle()
-    dispenser.api.WaitIdle()
+    # Block until all commanded motions are complete.
+    for robot in robots:
+        robot.api.WaitIdle()
     
-    scara.logger.info("Moving to shipment position complete.")
-    tray.logger.info("Moving to shipment position complete.")
-    dispenser.logger.info("Moving to shipment position complete.")
-    
-    return
+    for robot in robots:
+        robot.logger.info("Moving to shipment position complete.")
 
 if __name__ == '__main__':
-    import os
     import logging
     from core.ApplicationController import ApplicationController
 
